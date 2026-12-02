@@ -1,52 +1,35 @@
 import { config } from "dotenv";
-//The dotenv import ensures environment variables are loaded when running scripts locally - for auth token creation.
+// Loads .env.local when running scripts locally (vercel env pull writes DATABASE_URL there).
 config({ path: ".env.local" });
 
-import { awsCredentialsProvider } from "@vercel/functions/oidc";
 import { attachDatabasePool } from "@vercel/functions";
-import { Signer } from "@aws-sdk/rds-signer";
 import { ClientBase, Pool } from "pg";
 
-function requireEnv(name: string): string {
-  const value = process.env[name];
-  if (!value) {
-    throw new Error(`Missing required environment variable: ${name}`);
-  }
-  return value;
+import { createAuroraPool } from "./aurora";
+import { requireEnv } from "./env";
+
+// Which database to use. Neon is the default; "aurora" switches back to the
+// original Aurora + IAM auth setup kept in ./aurora.ts as a backup.
+export const provider = process.env.DB_PROVIDER === "aurora" ? "aurora" : "neon";
+export const providerLabel = provider === "aurora" ? "Aurora PostgreSQL (IAM Auth)" : "Neon PostgreSQL";
+
+function createNeonPool() {
+  // Neon (via the Vercel Marketplace integration) provides DATABASE_URL.
+  // It already includes sslmode=require, so no separate SSL settings are needed.
+  const connectionString = requireEnv("DATABASE_URL");
+  const url = new URL(connectionString);
+  const pool = new Pool({ connectionString, max: 20 });
+  return { pool, host: url.hostname, database: url.pathname.replace(/^\//, "") };
 }
 
-const pgHost = requireEnv("PGHOST");
-const pgPort = Number(requireEnv("PGPORT"));
-const pgUser = requireEnv("PGUSER");
-const awsRegion = requireEnv("AWS_REGION");
-const awsRoleArn = requireEnv("AWS_ROLE_ARN");
+const { pool, host, database } = provider === "aurora" ? createAuroraPool() : createNeonPool();
 
-const signer = new Signer({
-  hostname: pgHost,
-  port: pgPort,
-  username: pgUser,
-  region: awsRegion,
-  credentials: awsCredentialsProvider({
-    roleArn: awsRoleArn,
-    clientConfig: { region: awsRegion },
-  }),
-});
-
-const pool = new Pool({
-  host: pgHost,
-  user: pgUser,
-  database: process.env.PGDATABASE || "postgres",
-  // The auth token value can be cached for up to 15 minutes (900 seconds) if desired.
-  password: () => signer.getAuthToken(),
-  port: pgPort,
-  // Recommended to switch to `true` in production.
-  // See <https://docs.aws.amazon.com/lambda/latest/dg/services-rds.html#rds-lambda-certificates>
-  ssl: { rejectUnauthorized: false },
-  max: 20,
-});
-
-//attachDatabasePool utility optimizes connection management in serverless environments.
+// attachDatabasePool closes idle connections before a Vercel Function suspends.
 attachDatabasePool(pool);
+
+export function connectionInfo() {
+  return { host, database };
+}
 
 // Single query transaction.
 export async function query(sql: string, args: unknown[]) {

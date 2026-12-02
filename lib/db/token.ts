@@ -1,3 +1,5 @@
+// Aurora backup path: prints an RDS IAM token for GUI clients (pgAdmin, Postico, TablePlus).
+// Only useful with DB_PROVIDER=aurora and the Aurora env vars in .env.local.
 import { spawnSync } from "node:child_process";
 import { config } from "dotenv";
 config({ path: ".env.local", quiet: true });
