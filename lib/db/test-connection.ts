@@ -1,50 +1,26 @@
 import { config } from "dotenv";
 config({ path: ".env.local" });
 
-import { awsCredentialsProvider } from "@vercel/functions/oidc";
-import { Signer } from "@aws-sdk/rds-signer";
-import { Pool } from "pg";
+import { connectionInfo, providerLabel, withConnection } from "./db";
 
 async function testConnection() {
-  console.log("🔐 Creating RDS signer...");
-  console.log(`   Host: ${process.env.PGHOST}`);
-  console.log(`   User: ${process.env.PGUSER}`);
-  console.log(`   Region: ${process.env.AWS_REGION}`);
+  const { host, database } = connectionInfo();
+  console.log(`🔌 Connecting to ${providerLabel}...`);
+  console.log(`   Host: ${host}`);
+  console.log(`   Database: ${database}`);
 
-  const signer = new Signer({
-    hostname: process.env.PGHOST!,
-    port: Number(process.env.PGPORT),
-    username: process.env.PGUSER!,
-    region: process.env.AWS_REGION!,
-    credentials: awsCredentialsProvider({
-      roleArn: process.env.AWS_ROLE_ARN!,
-      clientConfig: { region: process.env.AWS_REGION },
-    }),
+  const row = await withConnection(async (client) => {
+    const result = await client.query("SELECT NOW() as time, current_database() as db");
+    return result.rows[0];
   });
 
-  console.log("\\n🔑 Generating auth token...");
-  const token = await signer.getAuthToken();
-  console.log(`   Token generated (length: ${token.length})`);
-
-  console.log("\\n🔌 Connecting to database...");
-  const pool = new Pool({
-    host: process.env.PGHOST,
-    user: process.env.PGUSER,
-    database: process.env.PGDATABASE || "postgres",
-    password: token,
-    port: Number(process.env.PGPORT),
-    ssl: { rejectUnauthorized: false },
-  });
-
-  const result = await pool.query("SELECT NOW() as time, current_database() as db");
-  console.log(`\\n✅ Connected successfully!`);
-  console.log(`   Database: ${result.rows[0].db}`);
-  console.log(`   Server time: ${result.rows[0].time}`);
-
-  await pool.end();
+  console.log(`\n✅ Connected successfully!`);
+  console.log(`   Database: ${row.db}`);
+  console.log(`   Server time: ${row.time}`);
+  process.exit(0);
 }
 
 testConnection().catch((err) => {
-  console.error("\\n❌ Connection failed:", err.message);
+  console.error("\n❌ Connection failed:", err.message);
   process.exit(1);
 });

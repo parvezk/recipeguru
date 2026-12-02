@@ -3,10 +3,10 @@ import path from "node:path";
 import { config } from "dotenv";
 config({ path: ".env.local" });
 
-import { withConnection } from "./db";
+import { providerLabel, withConnection } from "./db";
 
 async function setup() {
-  console.log("🔌 Connecting to Aurora PostgreSQL...");
+  console.log(`🔌 Connecting to ${providerLabel}...`);
 
   const sqlPath = path.join(__dirname, "recipes.sql");
   const sql = readFileSync(sqlPath, "utf8");

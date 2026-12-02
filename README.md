@@ -1,6 +1,6 @@
 # RecipeGuru
 
-A full-stack recipe discovery app backed by Amazon Aurora PostgreSQL.
+A full-stack recipe discovery app backed by Neon PostgreSQL.
 
 > See [`spec+design.md`](./spec+design.md) for the full product spec and architecture diagrams.
 
@@ -8,20 +8,19 @@ A full-stack recipe discovery app backed by Amazon Aurora PostgreSQL.
 
 | Layer            | Choice                                                                                                     |
 | ---------------- | ---------------------------------------------------------------------------------------------------------- |
-| Database         | **Amazon Aurora PostgreSQL** via [Vercel Marketplace AWS integration](https://vercel.com/docs/integrations) |
+| Database         | **Neon PostgreSQL** via [Vercel Marketplace Neon integration](https://vercel.com/marketplace/neon)          |
 | Schema & queries | **[Drizzle ORM](https://orm.drizzle.team/)** + `drizzle-kit` for migrations                                |
 | API              | **Node.js + Express** (`pg` pool + `drizzle-orm/node-postgres`)                                            |
 | Web              | **Next.js** (App Router), **Tailwind CSS**, **shadcn/ui**                                                  |
 
 ## Architecture & Authentication
 
-`Browser → Next.js → Express API → Aurora PostgreSQL`
+`Browser → Next.js → Express API → Neon PostgreSQL`
 
 - **Browser** never holds DB credentials; **Next.js** calls **Express** via `fetch` (`NEXT_PUBLIC_API_URL`).
 - **Express** owns the `pg` connection pool and Drizzle instance.
-- **Passwordless DB Auth (OIDC + RDS IAM):**
-  1. **Per credential lifetime (~1 hr):** Vercel Function exchanges `VERCEL_OIDC_TOKEN` with **AWS STS** (`AssumeRoleWithWebIdentity`) for temporary AWS credentials.
-  2. **Per DB connection (~15 min token cache):** `@aws-sdk/rds-signer` locally signs a short-lived RDS auth token used as the Postgres password; Aurora verifies it via IAM (`rds-db:connect`). No long-lived database secrets are stored in environment variables.
+- **DB connection:** the Neon integration adds `DATABASE_URL` to the Vercel project; `pg` connects with it (SSL is set in the URL).
+- **Aurora backup:** the app started on Amazon Aurora PostgreSQL with RDS IAM auth. That code is kept in `lib/db/aurora.ts`; set `DB_PROVIDER=aurora` (with `PGHOST`, `PGPORT`, `PGUSER`, `AWS_REGION`, `AWS_ROLE_ARN`) to use it, and `npm run db:token` prints an IAM token for GUI clients.
 
 ## Getting Started
 
@@ -32,9 +31,9 @@ npm install
 vercel link && vercel env pull   # writes .env.local
 ```
 
-Required environment variables (see [Vercel Aurora guide](https://vercel.com/kb/guide/connect-next-js-to-amazon-aurora-postgresql-using-vercel-marketplace)):
+Required environment variables:
 
-- **API / DB:** `AWS_ROLE_ARN`, `AWS_REGION`, `PGHOST`, `PGPORT`, `PGUSER`, `PGDATABASE`, `VERCEL_OIDC_TOKEN` ( plus `CORS_ORIGIN`, `PORT`)
+- **API / DB:** `DATABASE_URL` (from the Neon integration, plus `CORS_ORIGIN`, `PORT`)
 - **Web:** `NEXT_PUBLIC_API_URL` (e.g. `http://localhost:4001`)
 - **Optional:** Sentry DSNs, `NEXT_PUBLIC_POSTHOG_KEY`
 
@@ -43,7 +42,7 @@ Required environment variables (see [Vercel Aurora guide](https://vercel.com/kb/
 Core tables: `recipes`, `recipes_photos`, `ingredients`, `recipe_ingredients`.
 
 ```bash
-npm run db:test          # verify Aurora OIDC/IAM connection
+npm run db:test          # verify the Neon connection
 npm run db:setup         # initialize schema & seed data
 npm run db:studio        # inspect database rows
 npx drizzle-kit generate # generate migration SQL from schema

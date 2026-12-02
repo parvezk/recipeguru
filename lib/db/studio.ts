@@ -3,7 +3,7 @@ import { config } from "dotenv";
 config({ path: ".env.local", quiet: true });
 
 import type { FieldDef } from "pg";
-import { withConnection } from "./db";
+import { connectionInfo, provider, providerLabel, withConnection } from "./db";
 
 const PORT = Number(process.env.STUDIO_PORT || 4000);
 
@@ -12,7 +12,7 @@ const HTML = `<!DOCTYPE html>
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>RecipeGuru SQL Studio — Aurora PostgreSQL</title>
+  <title>RecipeGuru SQL Studio — ${providerLabel}</title>
   <style>
     :root {
       --bg: #0f1117;
@@ -286,7 +286,7 @@ const HTML = `<!DOCTYPE html>
   <header>
     <div class="brand">
       <span>🍲 RecipeGuru SQL Studio</span>
-      <span class="badge"><span class="dot"></span> <span id="conn-info">Aurora PostgreSQL (IAM Auth)</span></span>
+      <span class="badge"><span class="dot"></span> <span id="conn-info">${providerLabel}</span></span>
     </div>
     <div class="meta">Shortcut: <strong>Cmd/Ctrl + Enter</strong> to run</div>
   </header>
@@ -345,7 +345,7 @@ FROM recipes_photos rp
 INNER JOIN recipes r ON rp.recipe_id = r.recipe_id
 WHERE rp.recipe_id = 4;\`)">
           EXPLAIN ANALYZE Join Query
-          <small>Inspect Aurora query plan & timing</small>
+          <small>Inspect query plan & timing</small>
         </button>
       </div>
     </aside>
@@ -395,7 +395,7 @@ LIMIT 20;</textarea>
         const data = await res.json();
         if (data.host) {
           document.getElementById('conn-info').textContent =
-            data.database + ' @ ' + data.host.split('.')[0] + ' (Aurora IAM)';
+            data.database + ' @ ' + data.host.split('.')[0] + ' (${provider === "aurora" ? "Aurora IAM" : "Neon"})';
         }
         if (!data.tables || data.tables.length === 0) {
           container.innerHTML = '<div class="meta">No tables found</div>';
@@ -440,7 +440,7 @@ LIMIT 20;</textarea>
       const btn = document.getElementById('run-btn');
       const meta = document.getElementById('status-meta');
       btn.disabled = true;
-      meta.textContent = 'Running against Aurora PostgreSQL...';
+      meta.textContent = 'Running against ${providerLabel}...';
 
       try {
         const res = await fetch('/api/query', {
@@ -554,8 +554,8 @@ const server = http.createServer(async (req, res) => {
         }
 
         return {
-          host: process.env.PGHOST,
-          database: process.env.PGDATABASE || "postgres",
+          host: connectionInfo().host,
+          database: connectionInfo().database,
           tables: Array.from(tableMap.values()),
         };
       });
@@ -613,6 +613,6 @@ server.listen(PORT, () => {
   console.log(`\n🍲 RecipeGuru Browser SQL Studio running at:`);
   console.log(`   👉 http://localhost:${PORT}\n`);
   console.log(
-    `   Connected to Aurora PostgreSQL (${process.env.PGHOST}) via RDS IAM Auth.`,
+    `   Connected to ${providerLabel} (${connectionInfo().host}).`,
   );
 });

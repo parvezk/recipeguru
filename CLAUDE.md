@@ -9,11 +9,11 @@ Early scaffolding. The `apps/` workspaces (`apps/api`, `apps/web`) do not exist 
 ## Architecture
 
 ```
-Browser → Next.js (App Router) → Express API → Aurora PostgreSQL
+Browser → Next.js (App Router) → Express API → Neon PostgreSQL
 ```
 
 - Next.js calls Express via `fetch` using `NEXT_PUBLIC_API_URL` — the browser never holds DB credentials.
-- Express owns all DB access using an Aurora IAM/OIDC pool (`pg` + `@aws-sdk/rds-signer` + `@vercel/functions`).
+- Express owns all DB access using a `pg` pool on Neon's `DATABASE_URL` (plus `attachDatabasePool` from `@vercel/functions`).
 - Drizzle ORM wraps that pool; all queries go through typed Drizzle calls or `sql` templates — no ad-hoc string SQL in route handlers.
 - Migrations are managed with `drizzle-kit` and committed to git.
 
@@ -22,7 +22,7 @@ Browser → Next.js (App Router) → Express API → Aurora PostgreSQL
 ```
 recipeguru/
   apps/
-    api/       # Express + pg + Drizzle + RDS IAM pool
+    api/       # Express + pg + Drizzle
     web/       # Next.js App Router + Tailwind + shadcn/ui
   docs/        # DB CLI guides
 ```
@@ -32,7 +32,7 @@ recipeguru/
 ```bash
 # API (terminal 1)
 cd apps/api
-vercel link && vercel env pull   # one-time: pull Aurora env into .env.local
+vercel link && vercel env pull   # one-time: pull DATABASE_URL into .env.local
 npm run dev                      # Express on http://localhost:4001
 
 # Web (terminal 2)
@@ -49,9 +49,9 @@ npx drizzle-kit studio           # optional row browser
 ## Environment variables
 
 **`apps/api`** (from `vercel env pull`):
-- `AWS_ROLE_ARN`, `AWS_REGION`
-- `PGHOST`, `PGPORT`, `PGUSER`, `PGDATABASE`
-- `VERCEL_OIDC_TOKEN` (on Vercel), `CORS_ORIGIN`, `PORT` (default `4001` locally)
+- `DATABASE_URL` (from the Neon integration)
+- `DB_PROVIDER` (optional): leave unset for Neon; `aurora` switches to the original Aurora + RDS IAM auth path kept as a backup in `lib/db/aurora.ts` (needs `PGHOST`, `PGPORT`, `PGUSER`, `AWS_REGION`, `AWS_ROLE_ARN`)
+- `CORS_ORIGIN`, `PORT` (default `4001` locally)
 
 **`apps/web`**:
 - `NEXT_PUBLIC_API_URL` — base URL of the Express API (e.g. `http://localhost:4001`)
@@ -82,7 +82,7 @@ Core tables: `recipes`, `recipes_photos`, `ingredients`, `recipe_ingredients`.
 | Tests | Vitest for units |
 | Logging | `pino` / `pino-http` on Express |
 
-## Local Postgres (dev alternative to Aurora)
+## Local Postgres (dev alternative to Neon)
 
 ```bash
 docker run -e POSTGRES_PASSWORD=postgres --name=recipeguru-pg -p 5432:5432 -d postgres:16
@@ -95,4 +95,4 @@ See [`docs/database-cli-guide-recipeguru.md`](./docs/database-cli-guide-recipegu
 ## Non-goals (v1)
 
 - User auth
-- Mixing this DB with any other project's dataset — Aurora instance is isolated to RecipeGuru only
+- Mixing this DB with any other project's dataset — the Neon database is isolated to RecipeGuru only
